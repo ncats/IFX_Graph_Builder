@@ -31,15 +31,11 @@ resolvers:
     import: ./src/id_resolvers/disease_consumer_resolver.py
     class: DiseaseConsumerResolver
     kwargs:
-      data_source: {kind: derived_snapshot, snapshot_id: ifx_harmonizers:diseases:2.3.5}
+      data_source: {kind: derived_snapshot, snapshot_id: ifx_harmonizers:diseases:2.3.9}
       types: [Disease]
       no_match_behavior: Allow
-      # Provisional DISEASES 2.3.5 policy: fan out ambiguous exact IDs to every
-      # candidate. id_coverage retains source IDs and target sets, but graph
-      # edges and MySQL rows have no per-row ambiguity label. Source Disease
-      # node fields can also fan out; do not publish these builds as final.
-      # After a pinned DISEASES release resolves the exact-owner conflicts,
-      # restore multi_match_behavior: Error and rebuild before publication.
+      # DISEASES 2.3.9 retains exact-owner collisions; preserve all matches.
+      # Graph edges and MySQL rows do not label ambiguous fan-out per row.
       multi_match_behavior: All
 
 input_adapters:

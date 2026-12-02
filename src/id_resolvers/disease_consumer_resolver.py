@@ -39,7 +39,8 @@ class DiseaseConsumerResolver(SqliteCacheResolver):
         self.cache_path = cache_path
         self.version_key = (
             f"{data_source.snapshot_id}:{checksum}:{edges_checksum}:"
-            f"{labels_checksum}:{self.cache_schema_version}"
+            f"{labels_checksum}:{self.cache_schema_version}:"
+            f"{MultiMatchBehavior.parse(kwargs.get('multi_match_behavior', MultiMatchBehavior.All)).value}"
         )
         super().__init__(**kwargs)
 
@@ -207,15 +208,16 @@ class DiseaseConsumerResolver(SqliteCacheResolver):
             self.connection.executemany(
                 "INSERT OR REPLACE INTO xref_annotations VALUES (?, ?, ?)", annotation_batch
             )
-        conflict = self.connection.execute(
-            "SELECT match, MIN(id), MAX(id) FROM matches GROUP BY match "
-            "HAVING MIN(id) != MAX(id) LIMIT 1"
-        ).fetchone()
-        if conflict:
-            raise ValueError(
-                f"DISEASES exact alias {conflict[0]!r} belongs to both "
-                f"{conflict[1]} and {conflict[2]}"
-            )
+        if self.multi_match_behavior == MultiMatchBehavior.Error:
+            conflict = self.connection.execute(
+                "SELECT match, MIN(id), MAX(id) FROM matches GROUP BY match "
+                "HAVING MIN(id) != MAX(id) LIMIT 1"
+            ).fetchone()
+            if conflict:
+                raise ValueError(
+                    f"DISEASES exact alias {conflict[0]!r} belongs to both "
+                    f"{conflict[1]} and {conflict[2]}"
+                )
         with self.edges_path.open(newline="", encoding="utf-8") as handle:
             reader = csv.DictReader(handle, delimiter="\t")
             required = {"ncats_disease_id", "xref_id", "match_type", "xref_is_obsolete"}
