@@ -97,9 +97,6 @@ From the repository root, the build entrypoints are:
 These commands confirm before truncating. Use `--yes` only when the chosen
 database is ready to be replaced. `build_tcrd` targets `pharos400`.
 
-The local scratch `impatient_target_graph_local.yaml` and its resolver cache
-were not promoted or repinned.
-
 ## Registry YAML audit (2026-10-09)
 
 Run `.venv/bin/python -m src.use_cases.audit_registry_freshness <yaml>` before

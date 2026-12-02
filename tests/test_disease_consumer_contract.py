@@ -127,10 +127,39 @@ def test_duplicate_exact_alias_and_corrupt_snapshot_fail(tmp_path):
              MONDO_xref="", GARD_xref="GARD:0000001", DOID_xref="DOID:2"),
     ])
     with pytest.raises(ValueError, match="belongs to both"):
-        DiseaseConsumerResolver(release, cache_path=str(tmp_path / "disease.sqlite"), types=["Disease"])
+        DiseaseConsumerResolver(
+            release, cache_path=str(tmp_path / "disease.sqlite"), types=["Disease"],
+            multi_match_behavior="Error",
+        )
     release.manifest["files"][0]["sha256"] = "0" * 64
     with pytest.raises(ValueError, match="checksum mismatch"):
         DiseaseConsumerPayloadAdapter(release)
+
+
+def test_duplicate_exact_alias_fans_out_when_all_is_configured(tmp_path):
+    release = _release(tmp_path, [
+        _row(),
+        _row(ncats_disease_id="IFXDisease:TWO", primary_xref="DOID:2",
+             MONDO_xref="", GARD_xref="GARD:0000001", DOID_xref="DOID:2"),
+    ])
+    resolver = DiseaseConsumerResolver(
+        release, cache_path=str(tmp_path / "disease.sqlite"), types=["Disease"],
+        multi_match_behavior="All",
+    )
+    matches = resolver.resolve_internal([Disease(id="GARD:0000001")])
+    assert {match.match for match in matches["GARD:0000001"]} == {
+        "IFXDisease:ONE", "IFXDisease:TWO"
+    }
+    resolved = resolver.resolve_nodes([Disease(id="GARD:0000001")])
+    assert {node.id for node in resolver.parse_flat_node_list_from_map(resolved)} == {
+        "IFXDisease:ONE", "IFXDisease:TWO"
+    }
+    resolver.connection.close()
+    with pytest.raises(ValueError, match="belongs to both"):
+        DiseaseConsumerResolver(
+            release, cache_path=str(tmp_path / "disease.sqlite"), types=["Disease"],
+            multi_match_behavior="Error",
+        )
 
 
 def test_resolver_indexes_exact_edges_and_keeps_ambiguity_explicit(tmp_path):

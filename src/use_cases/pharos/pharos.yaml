@@ -2,7 +2,7 @@ source_credentials: &source_credentials ./src/use_cases/secrets/ifxdev_arangodb.
 legacy_pharos_credentials: &legacy_pharos_credentials ./src/use_cases/secrets/pharos_credentials.yaml
 database_name: &database_name pharos
 targets_release: &targets_release {kind: derived_snapshot, snapshot_id: ifx_harmonizers:targets:2.5.2}
-diseases_release: &diseases_release {kind: derived_snapshot, snapshot_id: ifx_harmonizers:diseases:2.3.5}
+diseases_release: &diseases_release {kind: derived_snapshot, snapshot_id: ifx_harmonizers:diseases:2.3.9}
 pchembl_cutoff: &pchembl_cutoff 5
 
 registry:
@@ -36,10 +36,8 @@ resolvers:
       data_source: *diseases_release
       types: [Disease]
       no_match_behavior: Allow
-      # Provisional DISEASES 2.3.5 policy: fan out ambiguous exact IDs to every
-      # candidate. id_coverage retains source IDs and target sets, but graph
-      # edges and MySQL rows have no per-row ambiguity label. Source Disease
-      # node fields can also fan out; do not publish these builds as final.
+      # DISEASES 2.3.9 retains exact-owner collisions; preserve all matches.
+      # Graph edges and MySQL rows do not label ambiguous fan-out per row.
       multi_match_behavior: All
 
   - label: hcop_ortholog_genes
@@ -266,11 +264,6 @@ input_adapters:
     class: DODiseaseParentEdgeAdapter
     kwargs:
       data_source: disease_ontology:ontology:2026-09-30
-
-  - import: ./src/input_adapters/rdas/diseases.py
-    class: RDASRareDiseaseAdapter
-    kwargs:
-      data_source: {kind: external_dataset_version, snapshot_id: rdas:diseases_graphql:rdas-diseases-graphql}
 
   - import: ./src/input_adapters/disease_harmonizer/consumer.py
     class: DiseaseConsumerPayloadAdapter
