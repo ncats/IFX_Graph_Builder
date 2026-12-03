@@ -33,6 +33,11 @@ _SQL_TYPE_MAP = {
 # Fields from the base Node class that don't need MySQL tables
 _SKIP_FIELDS = {"sources", "xref", "provenance"}
 
+# Matrix rows and columns have distinct roles even when their graph nodes also
+# participate in metadata relationships (for example Experiment -> MeasuredGene).
+_DATA_ANALYTE_COLLECTIONS = {"Gene", "MeasuredGene", "Metabolite", "Protein"}
+_DATA_SAMPLE_COLLECTIONS = {"RunBiosample"}
+
 
 def _camel_to_snake(name: str) -> str:
     """Convert CamelCase to snake_case."""
@@ -141,8 +146,9 @@ class ArangoToMySqlConverter(ArangoAdapter):
         """Identify data-implicit edges and plan typed data tables.
 
         For collections with file_reference (Dataset, StatsResult), outgoing edges
-        are replaced by foreign keys in data tables. Analyte targets (Gene, Metabolite)
-        become row FKs. Sample targets (RunBiosample) become column FKs.
+        are replaced by foreign keys in data tables. Known analyte targets
+        (Gene, MeasuredGene, Metabolite, Protein) become row FKs. RunBiosample
+        becomes a column FK. Other targets retain the legacy source-count rule.
 
         Returns (data_implicit_edges, data_table_configs).
         """
@@ -167,18 +173,26 @@ class ArangoToMySqlConverter(ArangoAdapter):
                 target_coll = edge_schema["to_collections"][0]
                 target_table = _camel_to_snake(target_coll)
 
-                non_file_ref_count = self._non_file_ref_source_count(target_coll, edge_schemas, file_ref_collections)
-                if non_file_ref_count > 1:
-                    # Metadata entity (e.g. Person) — keep as a regular edge table
+                if target_coll in _DATA_ANALYTE_COLLECTIONS:
+                    role = "analyte"
+                elif target_coll in _DATA_SAMPLE_COLLECTIONS:
+                    role = "sample"
+                else:
+                    non_file_ref_count = self._non_file_ref_source_count(
+                        target_coll, edge_schemas, file_ref_collections
+                    )
+                    role = "metadata" if non_file_ref_count > 1 else (
+                        "sample" if non_file_ref_count == 1 else "analyte"
+                    )
+
+                if role == "metadata":
                     continue
 
                 data_implicit_edges.add(edge_name)
 
-                if non_file_ref_count == 1:
-                    # Sample dimension (e.g. RunBiosample) — becomes column FK in data tables
+                if role == "sample":
                     sample_target = {"collection": target_coll, "table": target_table, "edge": edge_name}
                 else:
-                    # Pure analyte (e.g. Gene, Metabolite) — becomes row FK in data tables
                     analyte_targets.append({"collection": target_coll, "table": target_table, "edge": edge_name})
 
             for analyte in analyte_targets:
@@ -195,11 +209,11 @@ class ArangoToMySqlConverter(ArangoAdapter):
 
     @staticmethod
     def _non_file_ref_source_count(target_coll: str, edge_schemas: dict, file_ref_collections: set) -> int:
-        """Count distinct non-file-reference collections that have edges pointing to target_coll.
+        """Fallback role hint for targets without an explicit matrix role.
 
-        0 → pure analyte (Gene, Metabolite): only ever targeted by data collections.
-        1 → sample dimension (RunBiosample): linked from exactly one non-data collection (Biosample).
-        2+ → metadata entity (Person): referenced by multiple high-level collections (Project, Experiment).
+        0 → analyte: only targeted by data collections.
+        1 → sample dimension: linked from one non-data collection.
+        2+ → metadata entity: referenced by multiple high-level collections.
              These should remain as regular edge tables, not be folded into data tables.
         """
         sources = set()
