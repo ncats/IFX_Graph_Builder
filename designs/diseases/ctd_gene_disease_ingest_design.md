@@ -46,7 +46,7 @@ Each CTD association becomes a `ProteinDiseaseEdge` with one detail record:
 - `details[0].source = "CTD"`
 - `details[0].evidence`: `DirectEvidence` split on `|`
 - `details[0].pmids`: `PubMedIDs` split on `|`
-- `details[0].source_id`: original CTD `DiseaseID`
+- `details[0].source_object_id`: original CTD `DiseaseID`
 
 We are not keeping:
 - `OmimIDs` on the edge

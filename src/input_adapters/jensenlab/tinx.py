@@ -463,7 +463,9 @@ class TINXImportanceFileAdapter(TINXAdapter):
                     details=[
                         DiseaseAssociationDetail(
                             source="TIN-X",
-                            source_id=doid,
+                            source_object_id=doid,
+                            source_subject_id=EquivalentId(id=protein_id, type=Prefix.ENSEMBL).id_str(),
+                            subject_type="protein",
                             doid=doid,
                             importance=[float(importance)],
                         )

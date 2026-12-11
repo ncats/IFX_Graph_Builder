@@ -320,20 +320,21 @@ def test_payload_keeps_every_column_and_round_trips_through_disease_model(tmp_pa
     assert Disease.from_dict(node.__dict__).disease_harmonizer_payload == row
 
 
-def test_pharos_uses_exact_mondo_alias_and_release_rarity_for_ifx_disease(tmp_path):
+def test_pharos_uses_exact_mondo_alias_and_pinned_gard_rarity_for_ifx_disease():
     converter = TCRDOutputConverter()
     converter._known_mondo_ids.add("MONDO:0000001")
-    payload = _row()
     node = converter.ncats_disease_converter({
-        "id": "IFXDisease:ONE", "name": "Example disease", "rare_disease": False,
-        "disease_harmonizer_payload": payload, "provenance": "DISEASES\t2.3.0\tNone\tNone",
+        "id": "IFXDisease:ONE", "name": "Example disease", "rare_disease": True,
+        "xref": ["IFXDisease:ONE", "MONDO:0000001"],
+        "xref_match_types": {"exact": ["IFXDisease:ONE", "MONDO:0000001"]},
+        "provenance": "DISEASES\t2.3.9\tNone\tNone",
     })
     assert node.mondoid == "MONDO:0000001"
     assert node.gard_rare is True
     converter.id_mapping["protein"] = {"IFXProtein:ONE": 1}
     association = converter.disease_converter({
         "start_id": "IFXProtein:ONE", "end_id": "IFXDisease:ONE",
-        "details": [{"source": "example", "source_id": "DOID:1"}],
+        "details": [{"source": "example", "source_object_id": "DOID:1"}],
         "provenance": "example\t1\tNone\tNone",
     })
     assert association[0].mondoid == "MONDO:0000001"
@@ -343,13 +344,44 @@ def test_pharos_keeps_disease_when_exact_mondo_alias_is_absent_from_table():
     # MONDO:0100332 occurs in DISEASES 2.3.0 but not the pinned MONDO table.
     node = converter.ncats_disease_converter({
         "id": "IFXDisease:ONE", "name": "Example disease",
-        "disease_harmonizer_payload": _row(
-            primary_xref="MONDO:0100332", MONDO_xref="MONDO:0100332"
-        ),
+        "xref": ["IFXDisease:ONE", "MONDO:0100332"],
+        "xref_match_types": {"exact": ["IFXDisease:ONE", "MONDO:0100332"]},
         "provenance": "DISEASES\t2.3.0",
     })
     assert node.mondoid is None
-    assert node.gard_rare is True
+    assert node.gard_rare is None
+
+
+def test_pharos_rejects_missing_or_conflicting_exact_mondo_aliases():
+    converter = TCRDOutputConverter()
+    base = {"id": "IFXDisease:ONE", "name": "Disease", "provenance": "DISEASES\t2.3.9"}
+    with pytest.raises(ValueError, match="no exact disease resolver aliases"):
+        converter.ncats_disease_converter(base)
+    with pytest.raises(ValueError, match="multiple exact MONDO aliases"):
+        converter.ncats_disease_converter({
+            **base,
+            "xref": ["MONDO:1", "MONDO:2"],
+            "xref_match_types": {"exact": ["MONDO:1", "MONDO:2"]},
+        })
+    converter._known_mondo_ids.add("MONDO:1")
+    with pytest.raises(ValueError, match="absent from xref"):
+        converter.ncats_disease_converter({
+            **base, "xref_match_types": {"exact": ["MONDO:1"]}, "xref": [],
+        })
+
+
+def test_pharos_does_not_promote_unclassified_mondo_xref():
+    converter = TCRDOutputConverter()
+    converter._known_mondo_ids.add("MONDO:7770750")
+    row = converter.ncats_disease_converter({
+        "id": "IFXDisease:UCZM5WQ", "name": "Athabaskan brainstem dysgenesis syndrome",
+        "xref": ["IFXDisease:UCZM5WQ", "MONDO:7770750"],
+        "xref_match_types": {"exact": ["IFXDisease:UCZM5WQ"],
+                             "unclassified": ["MONDO:7770750"]},
+        "provenance": "DISEASES\t2.3.9",
+    })
+    assert row.mondoid is None
+    assert row.gard_rare is None
 
 
 def test_pharos_resume_restores_ifx_disease_mondoid_from_persisted_row(monkeypatch):
@@ -417,7 +449,7 @@ def test_pharos_resume_restores_ifx_disease_mondoid_from_persisted_row(monkeypat
     converter.id_mapping["protein"] = {"IFXProtein:ONE": 1}
     association = converter.disease_converter({
         "start_id": "IFXProtein:ONE", "end_id": "IFXDisease:ONE",
-        "details": [{"source": "example", "source_id": "DOID:1"}],
+        "details": [{"source": "example", "source_object_id": "DOID:1"}],
         "provenance": "example\t1\tNone\tNone",
     })
     assert association[0].mondoid == "MONDO:0000001"

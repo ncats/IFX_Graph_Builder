@@ -25,7 +25,10 @@ def test_jensenlab_diseases_adapter_emits_diseases_and_edges(tmp_path):
     )
     _write_fixture(
         textmining_path,
-        "18S_rRNA\t18S_rRNA\tICD10:A01\tDisease Two\t7.244\t3.622\thttps://example.org/detail\n",
+        (
+            "18S_rRNA\t18S_rRNA\tICD10:A01\tDisease Two\t7.244\t3.622\thttps://example.org/skipped\n"
+            "ENSP0002\tGENE2\tICD10:A01\tDisease Two\t7.244\t3.622\thttps://example.org/detail\n"
+        ),
     )
     adapter = JensenLabDiseasesAdapter(
         data_source=registry_dataset(
@@ -53,6 +56,10 @@ def test_jensenlab_diseases_adapter_emits_diseases_and_edges(tmp_path):
     assert knowledge_edge.details[0].source == "JensenLab Knowledge UniProtKB-KW"
     assert knowledge_edge.details[0].evidence_terms == ["CURATED"]
     assert knowledge_edge.details[0].confidence == 4.0
+    assert knowledge_edge.details[0].source_object_id == "DOID:1"
+    assert knowledge_edge.details[0].source_disease_name == "Disease One"
+    assert knowledge_edge.details[0].source_subject_id == "ENSEMBL:ENSP0001"
+    assert knowledge_edge.details[0].subject_type == "protein"
 
     experiments_edge = edges[1]
     assert experiments_edge.details[0].source == "JensenLab Experiment TIGA"
@@ -60,11 +67,14 @@ def test_jensenlab_diseases_adapter_emits_diseases_and_edges(tmp_path):
     assert experiments_edge.details[0].confidence == 1.004
 
     textmining_edge = edges[2]
-    assert textmining_edge.start_node.id == "ENSEMBL:18S_rRNA"
+    assert textmining_edge.start_node.id == "ENSEMBL:ENSP0002"
     assert textmining_edge.end_node.id == "ICD10:A01"
     assert textmining_edge.details[0].source == "JensenLab Text Mining"
     assert textmining_edge.details[0].zscore == 7.244
     assert textmining_edge.details[0].confidence == 3.622
+    assert textmining_edge.details[0].source_subject_id == "ENSEMBL:ENSP0002"
+    assert textmining_edge.details[0].source_disease_name == "Disease Two"
+    assert textmining_edge.details[0].source_protein_id is None
     assert textmining_edge.details[0].url == "https://example.org/detail"
 
 

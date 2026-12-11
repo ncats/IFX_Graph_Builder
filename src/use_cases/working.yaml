@@ -1,67 +1,92 @@
-# TARGETS 2.5.1 baseline: legacy ID-file consumers for comparison with the new contract.
+# Minimal Target Graph shaped disease handoff validation.
 source_credentials: &source_credentials ./src/use_cases/secrets/ifxdev_arangodb.yaml
-database_name: &database_name targets_251_legacy_id_files
-targets_release: &targets_release {kind: derived_snapshot, snapshot_id: ifx_harmonizers:targets:2.5.1}
+legacy_pharos_credentials: &legacy_pharos_credentials ./src/use_cases/secrets/pharos_credentials.yaml
+database_name: &database_name working_disease_target_graph
+targets_release: &targets_release {kind: derived_snapshot, snapshot_id: ifx_harmonizers:targets:2.5.2}
+diseases_release: &diseases_release {kind: derived_snapshot, snapshot_id: ifx_harmonizers:diseases:2.3.9}
 
 registry:
   credentials: ./src/use_cases/secrets/aws_ifx_registry.yaml
 
 resolvers:
+  - label: disease_ids
+    import: ./src/id_resolvers/disease_consumer_resolver.py
+    class: DiseaseConsumerResolver
+    kwargs:
+      data_source: *diseases_release
+      types: [Disease]
+      no_match_behavior: Allow
+      multi_match_behavior: All
   - label: tg_genes
-    import: ./src/id_resolvers/target_graph_resolver.py
-    class: TargetGraphGeneResolver
+    import: ./src/id_resolvers/target_consumer_resolver.py
+    class: TargetConsumerGeneResolver
     kwargs:
       data_source: *targets_release
       types: [Gene]
       no_match_behavior: Skip
-  - label: tg_transcripts
-    import: ./src/id_resolvers/target_graph_resolver.py
-    class: TargetGraphTranscriptResolver
-    kwargs:
-      data_source: *targets_release
-      types: [Transcript]
-      no_match_behavior: Skip
+      multi_match_behavior: Error
   - label: tg_proteins
-    import: ./src/id_resolvers/target_graph_resolver.py
-    class: TargetGraphProteinResolver
+    import: ./src/id_resolvers/target_consumer_resolver.py
+    class: TargetConsumerProteinResolver
     kwargs:
       data_source: *targets_release
       types: [Protein]
       no_match_behavior: Skip
+      multi_match_behavior: Error
 
 input_adapters:
   - import: ./src/input_adapters/target_graph/gene_node.py
     class: GeneNodeAdapter
-    kwargs:
-      data_source: *targets_release
-  - import: ./src/input_adapters/target_graph/transcript_node.py
-    class: TranscriptNodeAdapter
-    kwargs:
-      data_source: *targets_release
+    kwargs: {data_source: *targets_release}
   - import: ./src/input_adapters/target_graph/protein_nodes_and_edges.py
     class: ProteinNodeAdapter
+    kwargs: {data_source: *targets_release}
+  - import: ./src/input_adapters/disease_harmonizer/results.py
+    class: DiseaseResultsAdapter
+    kwargs: {data_source: *diseases_release}
+  - import: ./src/input_adapters/mondo/mondo_adapter.py
+    class: MondoDiseaseAdapter
+    kwargs: {data_source: mondo:ontology:2026-10-06}
+  - import: ./src/input_adapters/disease_ontology/do_adapter.py
+    class: DODiseaseAdapter
+    kwargs: {data_source: disease_ontology:ontology:2026-09-30}
+  - import: ./src/input_adapters/rdas/rdip_release.py
+    class: RDIPRareDiseaseAdapter
+    kwargs: {data_source: ncats:gard_rdip_release:v2026-03-26}
+  - import: ./src/input_adapters/disease_harmonizer/results.py
+    class: DiseaseGeneSupportAdapter
+    kwargs: {data_source: *diseases_release}
+  - import: ./src/input_adapters/orphanet/product6.py
+    class: OrphanetGeneDiseaseAdapter
+    kwargs: {data_source: orphanet:gene_associations:2026-06-23}
+  - import: ./src/input_adapters/clingen/gene_validity.py
+    class: ClinGenGeneDiseaseAdapter
+    kwargs: {data_source: clingen:gene_validity:2026-10-22-sha256-6dae506c0de4}
+  - import: ./src/input_adapters/ctd/ctd_gene_disease.py
+    class: CTDGeneDiseaseAdapter
+    kwargs: {data_source: ctd:curated_genes_diseases:2026-09-29}
+  - import: ./src/input_adapters/file_uniprot/protein_adapter.py
+    class: ProteinDiseaseEdgeAdapter
     kwargs:
-      data_source: *targets_release
-  - import: ./src/input_adapters/target_graph/gene_transcript_edge.py
-    class: GeneTranscriptEdgeAdapter
+      data_source: uniprot:human:2026_03
+      file_name: uniprot-human.json.gz
+  - import: ./src/input_adapters/drug_central/drug_indication.py
+    class: DrugCentralIndicationAdapter
     kwargs:
-      data_source: *targets_release
-  - import: ./src/input_adapters/target_graph/protein_nodes_and_edges.py
-    class: TranscriptProteinEdgeAdapter
+      data_source: {kind: source_snapshot, snapshot_id: drugcentral:drug_exports:56-export1}
+  - import: ./src/input_adapters/pharos_mysql/eram_disease_adapter.py
+    class: ERAMDiseaseAdapter
     kwargs:
-      data_source: *targets_release
-  - import: ./src/input_adapters/target_graph/protein_nodes_and_edges.py
-    class: GeneProteinEdgeAdapter
+      data_source: {kind: external_dataset_version, snapshot_id: legacy_pharos:pharos319_mysql:pharos319}
+    credentials: *legacy_pharos_credentials
+  - import: ./src/input_adapters/jensenlab/diseases.py
+    class: JensenLabDiseasesAdapter
     kwargs:
-      data_source: *targets_release
-  - import: ./src/input_adapters/target_graph/protein_nodes_and_edges.py
-    class: IsoformProteinEdgeAdapter
-    kwargs:
-      data_source: *targets_release
+      data_source: jensenlab:diseases:2026-10-04
+      textmining_min_zscore: 6.0
 
 output_adapters:
   - import: ./src/output_adapters/arango_output_adapter.py
     class: ArangoOutputAdapter
-    kwargs:
-      database_name: *database_name
+    kwargs: {database_name: *database_name}
     credentials: *source_credentials

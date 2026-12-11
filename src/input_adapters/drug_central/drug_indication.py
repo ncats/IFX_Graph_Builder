@@ -54,7 +54,7 @@ class DrugCentralIndicationAdapter(InputAdapter, DrugCentralAdapter):
 
         diseases_by_id: OrderedDict[str, Disease] = OrderedDict()
         edge_by_key: OrderedDict[tuple[str, str], ProteinDiseaseEdge] = OrderedDict()
-        seen_detail_keys: set[tuple[str, str, str, str | None, str | None]] = set()
+        seen_detail_keys: set[tuple[str, str, str, str, str, str | None, str | None]] = set()
         seen_join_rows: set[tuple[str, ...]] = set()
 
         for row in self.rows(
@@ -104,18 +104,25 @@ class DrugCentralIndicationAdapter(InputAdapter, DrugCentralAdapter):
                     ).id_str()
                     edge_key = (protein_id, disease_id)
                     detail_key = (
-                        protein_id, disease_id, drug_name or "", snomed_id, doid
+                        protein_id, disease_id, struct_id, accession, disease_name, snomed_id, doid
                     )
                     if detail_key in seen_detail_keys:
                         continue
                     seen_detail_keys.add(detail_key)
                     detail = DiseaseAssociationDetail(
                         source="DrugCentral Indication",
-                        source_id=(
+                        source_object_id=(
                             EquivalentId(id=umls_cui, type=Prefix.UMLS).id_str()
                             if umls_cui else None
                         ),
+                        source_disease_name=disease_name,
+                        source_subject_id=protein_id,
+                        subject_type="protein",
                         drug_name=drug_name,
+                        via_drug_id=EquivalentId(
+                            id=struct_id, type=Prefix.DrugCentral
+                        ).id_str(),
+                        predicate="indirect_via_drug",
                         snomed_id=snomed_id,
                         doid=doid,
                     )

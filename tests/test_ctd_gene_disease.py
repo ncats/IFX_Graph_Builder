@@ -41,7 +41,11 @@ def test_ctd_adapter_emits_gene_disease_edges(tmp_path):
     assert len(edges[0].details) == 1
     detail = edges[0].details[0]
     assert detail.source == "CTD"
-    assert detail.source_id == "MESH:D000001"
+    assert detail.source_object_id == "MESH:D000001"
+    assert detail.source_disease_name == "Disease One"
+    assert detail.source_subject_id == "NCBIGene:1"
+    assert detail.subject_type == "gene"
+    assert detail.source_gene_symbol == "ABC"
     assert detail.evidence_terms == ["marker/mechanism"]
     assert detail.pmids == ["12345", "67890"]
 

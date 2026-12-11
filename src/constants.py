@@ -59,6 +59,9 @@ class DataSourceName(SimpleEnum):
     DiseaseOntology = "Disease Ontology"
     ChEBI = "ChEBI"
     CTD = "CTD"
+    Orphanet = "Orphanet"
+    OMIM = "OMIM"
+    ClinGen = "ClinGen"
     UBERON = 'UBERON'
     PANTHERClasses = "PANTHER Protein Classes"
     TIGA = "TIGA"

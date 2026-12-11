@@ -41,6 +41,9 @@ def test_tinx_importance_adapter_emits_expected_scores(tmp_path):
     edges = _flatten_edge_batches(list(adapter.get_all()))
 
     assert len(edges) == 4
+    assert all(edge.details[0].source_object_id == edge.end_node.id for edge in edges)
+    assert all(edge.details[0].source_subject_id == edge.start_node.id for edge in edges)
+    assert all(edge.details[0].subject_type == "protein" for edge in edges)
 
     scores = {
         (edge.end_node.id, edge.start_node.id): edge.details[0].importance[0]

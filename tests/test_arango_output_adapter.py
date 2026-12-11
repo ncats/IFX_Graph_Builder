@@ -1031,12 +1031,20 @@ def test_node_xrefs_use_array_member_index():
 
 def test_edge_index_creation_ignores_unresolved_endpoint_annotation():
     class Collection:
+        def __init__(self):
+            self.created = []
+
         def indexes(self):
             return []
 
+        def add_persistent_index(self, *, fields, sparse):
+            self.created.append((tuple(fields), sparse))
+
+    collection = Collection()
     ArangoOutputAdapter.__new__(ArangoOutputAdapter).create_indexes(
-        ProteinPathwayEdge, Collection()
+        ProteinPathwayEdge, collection
     )
+    assert (("sources[*]",), True) in collection.created
 
 
 def test_marked_list_fields_expand_once_and_existing_array_index_is_reused():
@@ -1232,7 +1240,7 @@ def test_cleanup_records_deleted_edge_only_after_successful_remove():
     assert events[2][0] == "deleted"
 
 
-def test_run_attempts_survive_adapter_checkpoint_updates():
+def test_run_attempts_survive_adapter_checkpoint_updates(monkeypatch):
     documents = {}
 
     class Store:
@@ -1246,6 +1254,14 @@ def test_run_attempts_survive_adapter_checkpoint_updates():
     adapter.get_metadata_store = lambda truncate=False: Store()
     adapter._build_diagnostics_collection = lambda: None
     adapter.get_db = lambda: SimpleNamespace(aql=SimpleNamespace(execute=lambda *args, **kwargs: []))
+    revisions = iter([
+        {"git_commit": "first", "git_dirty": True, "git_changed_files": ["src/a.py"]},
+        {"git_commit": "second", "git_dirty": False, "git_changed_files": []},
+    ])
+    monkeypatch.setattr(
+        "src.output_adapters.arango_output_adapter.get_git_metadata",
+        lambda: next(revisions),
+    )
 
     adapter.begin_run_attempt("run.yaml", False, "first")
     adapter.mark_adapter_running("run.yaml", "input:Example", 1, 1)
@@ -1259,7 +1275,58 @@ def test_run_attempts_survive_adapter_checkpoint_updates():
     assert [(item["id"], item["status"]) for item in checkpoint["attempts"]] == [
         ("first", "failed"), ("second", "completed"),
     ]
+    assert [item["git_info"]["git_commit"] for item in checkpoint["attempts"]] == [
+        "first", "second",
+    ]
+    assert checkpoint["attempts"][0]["git_info"]["git_changed_files"] == ["src/a.py"]
     assert sum(item["elapsed_seconds"] for item in checkpoint["attempts"]) == 12.0
+
+
+def test_post_stage_preserves_primary_revision_and_records_its_own_checkout():
+    primary_revision = {
+        "run_id": "primary.yaml", "attempt_id": "primary", "source_yaml": "primary.yaml",
+        "started_at": "2026-12-11T10:00:00Z", "resume": False,
+        "git_info": {"git_commit": "primary-commit", "git_dirty": False, "git_changed_files": []},
+    }
+    documents = {
+        "etl_metadata": {"value": {
+            "git_info": primary_revision["git_info"],
+            "code_revisions": [primary_revision],
+        }},
+        "etl_checkpoint__post.yaml": {"attempts": [{
+            "id": "post", "started_at": "2026-12-11T11:00:00Z", "resume": False,
+            "git_info": {"git_commit": "post-commit", "git_dirty": True,
+                         "git_changed_files": ["src/post.py"]},
+        }]},
+    }
+
+    class Store:
+        def get(self, key):
+            return documents.get(key)
+
+        def insert(self, doc, overwrite=False):
+            documents[doc["_key"]] = doc
+
+    adapter = ArangoOutputAdapter.__new__(ArangoOutputAdapter)
+    adapter._build_run_id = "post.yaml"
+    adapter._resolver_source_yaml = "post.yaml"
+    adapter._collection_schemas = {}
+    adapter.get_metadata_store = lambda truncate=False: Store()
+    adapter.get_metadata = lambda: SimpleNamespace(to_dict=lambda: [])
+    adapter.get_etl_metadata = lambda: {
+        "git_info": {"git_commit": "post-commit"},
+        "resolver_metadata": {}, "registry_datasets": [],
+    }
+    adapter.get_graph_views_metadata = lambda existing=None: {}
+
+    adapter.do_post_processing(clean_edges=False)
+
+    result = documents["etl_metadata"]["value"]
+    assert result["git_info"] == primary_revision["git_info"]
+    assert [(entry["run_id"], entry["git_info"]["git_commit"])
+            for entry in result["code_revisions"]] == [
+        ("primary.yaml", "primary-commit"), ("post.yaml", "post-commit"),
+    ]
 
 
 def test_resume_rejects_live_attempt_and_recovers_stopped_attempt(monkeypatch):

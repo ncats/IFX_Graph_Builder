@@ -19,6 +19,10 @@ Preferences:
   syntax. Extract shared behavior only after the common invariant is clear.
 - Prefer small cohesive interfaces, explicit data contracts, deterministic
   behavior, immutable artifacts, and actionable domain errors.
+- Flag changes to a database schema or generated column type as user-facing
+  contract decisions. State the affected tables and consumers, expected query
+  compatibility, migration or rebuild behavior, and recommended default so the
+  parent can discuss the change with the user before implementation.
 - Keep short-lived operational observations, such as upstream version checks,
   separate from authoritative immutable artifacts. Give cached observations an
   explicit freshness policy, timestamp, persistence boundary, and invalidation

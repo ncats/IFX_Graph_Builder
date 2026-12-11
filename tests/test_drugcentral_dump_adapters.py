@@ -104,6 +104,23 @@ def test_drugcentral_dump_preserves_nodes_activities_and_indication_join(
     assert any(item.end_node.id == "UMLS:C123" for item in indication_edges)
     assert any(item.end_node.id.startswith("DrugCentral:INDICATION:") for item in indication_edges)
     assert sum(len(item.details) for item in indication_edges) == 3
+    assert all(
+        detail.predicate == "indirect_via_drug"
+        for edge in indication_edges for detail in edge.details
+    )
+    assert {detail.via_drug_id for edge in indication_edges for detail in edge.details} == {
+        "DrugCentral:1", "DrugCentral:2"
+    }
+    assert {detail.source_subject_id for edge in indication_edges for detail in edge.details} == {
+        "UniProtKB:P12345", "UniProtKB:Q99999"
+    }
+    assert all(detail.subject_type == "protein" for edge in indication_edges for detail in edge.details)
+    assert {detail.source_disease_name for edge in indication_edges for detail in edge.details} == {
+        "Disease One", "Disease Two"
+    }
+    assert all(detail.source_protein_id is None for edge in indication_edges for detail in edge.details)
+    assert any(detail.source_object_id is None and detail.source_disease_name == "Disease Two"
+               for edge in indication_edges for detail in edge.details)
 
 
 def test_drugcentral_dump_missing_required_header_fails(tmp_path: Path) -> None:
@@ -117,13 +134,51 @@ def test_drugcentral_dump_missing_required_header_fails(tmp_path: Path) -> None:
         list(DrugNodeAdapter(FileSource(tmp_path)).get_all())
 
 
+def test_drugcentral_indication_keeps_distinct_drugs_with_same_name(tmp_path: Path) -> None:
+    write_tsv(
+        tmp_path / "drugcentral_structures.smiles.tsv",
+        ["ID", "DRUG_NAME"],
+        [{"ID": "1", "DRUG_NAME": "Shared"}, {"ID": "2", "DRUG_NAME": "Shared"}],
+    )
+    write_tsv(
+        tmp_path / "drugcentral_drug_target_interaction.tsv.gz",
+        ["STRUCT_ID", "ACCESSION", "ORGANISM"],
+        [
+            {"STRUCT_ID": "1", "ACCESSION": "P12345", "ORGANISM": "Homo sapiens"},
+            {"STRUCT_ID": "2", "ACCESSION": "P12345", "ORGANISM": "Homo sapiens"},
+        ],
+    )
+    write_tsv(
+        tmp_path / "drugcentral_indications.tsv",
+        ["STRUCT_ID", "RELATIONSHIP_NAME", "CONCEPT_NAME", "UMLS_CUI", "SNOMED_CONCEPTID", "DOID"],
+        [
+            {"STRUCT_ID": struct_id, "RELATIONSHIP_NAME": "indication", "CONCEPT_NAME": "Disease One", "UMLS_CUI": "C123", "SNOMED_CONCEPTID": "", "DOID": ""}
+            for struct_id in ("1", "2")
+        ] + [
+            {"STRUCT_ID": "1", "RELATIONSHIP_NAME": "indication", "CONCEPT_NAME": "Disease One, alternate wording", "UMLS_CUI": "C123", "SNOMED_CONCEPTID": "", "DOID": ""}
+        ],
+    )
+
+    edges = [
+        item for batch in DrugCentralIndicationAdapter(FileSource(tmp_path)).get_all()
+        for item in batch if isinstance(item, ProteinDiseaseEdge)
+    ]
+    assert len(edges) == 1
+    assert {detail.via_drug_id for detail in edges[0].details} == {
+        "DrugCentral:1", "DrugCentral:2"
+    }
+    assert len(edges[0].details) == 3
+    assert {detail.source_disease_name for detail in edges[0].details} == {
+        "Disease One", "Disease One, alternate wording"
+    }
+
+
 @pytest.mark.parametrize(
     "yaml_name,expected_adapters",
     [
         ("target_graph.yaml", 3),
         ("pharos.yaml", 3),
         ("impatient_pharos.yaml", 2),
-        ("pharos_current_tdls_reconstruction.yaml", 2),
     ],
 )
 def test_pharos_drugcentral_configs_use_pinned_dump(

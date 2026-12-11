@@ -74,7 +74,9 @@ Sample:
 Notes:
 - Current files include stable disease IDs such as `DOID:*`, and also other systems such as `ICD10:*`.
 - Target identifiers are mostly ENSP, but some text-mining rows contain non-protein-like identifiers.
-- We will preserve these source IDs and let the existing resolvers determine what maps cleanly.
+- The current ODIN disease adapter emits only syntactically valid ENSP protein
+  subjects. It retains each source ENSP in the edge detail; the resolver maps
+  that identifier to the graph's protein identity.
 
 ## Legacy Comparison
 
@@ -114,12 +116,15 @@ Detail `source` values:
 
 Implemented filtering:
 - skip rows missing protein ID, disease ID, or disease name
-- do not pre-filter non-ENSP target IDs
-- rely on the target resolver to prune unresolved targets
+- filter non-ENSP subjects before graph emission; they are not protein IDs
+- retain valid raw ENSP IDs in `detail.source_protein_id` and let the target
+  resolver handle canonical mapping
 - do not remap disease IDs in the adapter
-- apply a configurable text-mining z-score cutoff when desired
-  - current working and promoted full-config setting: `textmining_min_zscore: 6.0`
-  - rationale: this closely matches the historical `pharos319` Jensen text-mining score floor and row volume
+- apply a configurable text-mining z-score cutoff
+  - both disease working configs set `textmining_min_zscore: 6.0`, matching the
+    pinned DISEASES source-scope rule
+  - the full Pharos and Target Graph configs have not yet been switched to this
+    direct Jensen disease adapter
 
 Observed text-mining score drift:
 - `pharos319` Jensen text mining had `min(zscore) ~= 6.0`, `avg(zscore) ~= 6.66`, and `7,404` rows
@@ -132,9 +137,9 @@ Observed text-mining score drift:
 - Add a new adapter under `src/input_adapters/jensenlab/`.
 - Pin an exact JensenLab source snapshot in the Registry.
 - Wire the adapter into `src/use_cases/working.yaml`.
-- Promote the validated adapter into:
-  - `src/use_cases/pharos/pharos.yaml`
-  - `src/use_cases/pharos/target_graph.yaml`
+- Current validation is in `src/use_cases/working.yaml` and
+  `src/use_cases/working_disease_pharos.yaml`. Promotion to the full Pharos
+  and Target Graph configs awaits working-graph comparison.
 
 ## pharos400 Translation Expectations
 
@@ -144,7 +149,7 @@ When `ProteinDiseaseEdge` details are converted into `pharos400.disease` rows:
 - `detail.confidence` should become `disease.conf`
 - `detail.zscore` should become `disease.zscore`
 - `detail.url` may be carried into `disease.reference`
-- `detail.source_id` should populate `disease.did`
+- `detail.source_object_id` should populate `disease.did`
 - resolved disease IDs should continue to key the association identity and `ncats_d2da` links
 - `disease.mondoid` should remain a best-effort FK-backed resolved MONDO mapping
 

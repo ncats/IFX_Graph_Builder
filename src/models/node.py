@@ -144,6 +144,7 @@ class Node:
 
 
 @dataclass
+@facets(category_fields=['sources'])
 class Relationship:
     start_node: Node
     end_node: Node

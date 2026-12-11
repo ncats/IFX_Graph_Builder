@@ -218,7 +218,7 @@ class UniProtParser:
                     ),
                     'detail': DiseaseAssociationDetail(
                         source='UniProt',
-                        source_id=disease_id,
+                        source_object_id=disease_id,
                         pmids=list(dict.fromkeys(pmids)),
                         evidence_codes=list(dict.fromkeys(evidence_codes)),
                     )

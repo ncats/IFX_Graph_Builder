@@ -95,7 +95,7 @@ def run_arango_build_cli(
         resume=args.resume,
         yes=args.yes,
     ):
-        return
+        return False
     primary_builder.do_etl(clean_edges=not bool(post_yaml), resume=args.resume)
 
     if post_yaml:
@@ -106,3 +106,4 @@ def run_arango_build_cli(
             rerun_completed=refresh_post,
             run_id=f"{post_yaml}:refresh" if refresh_post else None,
         )
+    return True

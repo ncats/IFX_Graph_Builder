@@ -49,14 +49,19 @@ class CTDGeneDiseaseAdapter(FlatFileAdapter):
             if disease_id not in diseases_by_id:
                 diseases_by_id[disease_id] = Disease(id=disease_id, name=disease_name)
 
+            source_gene_id = EquivalentId(id=gene_id, type=Prefix.NCBIGene).id_str()
             edges.append(
                 GeneDiseaseEdge(
-                    start_node=Gene(id=EquivalentId(id=gene_id, type=Prefix.NCBIGene).id_str()),
+                    start_node=Gene(id=source_gene_id),
                     end_node=Disease(id=disease_id, name=disease_name),
                     details=[
                         DiseaseAssociationDetail(
                             source="CTD",
-                            source_id=disease_id,
+                            source_object_id=disease_id,
+                            source_disease_name=disease_name,
+                            source_subject_id=source_gene_id,
+                            subject_type="gene",
+                            source_gene_symbol=(row.get("GeneSymbol") or "").strip() or None,
                             evidence_terms=self._split_pipe_list(row.get("DirectEvidence")),
                             pmids=self._split_pipe_list(row.get("PubMedIDs")),
                         )

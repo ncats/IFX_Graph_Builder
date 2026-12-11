@@ -1,3 +1,5 @@
+import pytest
+
 from src.interfaces.input_adapter import InputAdapter
 from src.models.disease import Disease, DiseaseAssociationDetail, GeneDiseaseEdge, ProteinDiseaseEdge
 from src.models.gene import Gene
@@ -927,7 +929,7 @@ def test_ncats_disease_converter_maps_rare_disease_to_gard_rare():
     assert row.gard_rare is True
 
 
-def test_disease_converter_prefers_detail_source_id_and_keeps_resolved_mondoid():
+def test_disease_converter_prefers_detail_source_object_id_and_keeps_resolved_mondoid():
     converter = TCRDOutputConverter()
     converter.id_mapping["protein"] = {"IFX123": 123}
     converter.id_mapping["ncats_disease"] = {"MONDO:0000001": 456}
@@ -939,7 +941,8 @@ def test_disease_converter_prefers_detail_source_id_and_keeps_resolved_mondoid()
         "end_node": {"name": "Example disease"},
         "details": [{
             "source": "JensenLab Text Mining",
-            "source_id": "DOID:1234",
+            "source_object_id": "DOID:1234",
+            "source_disease_name": "Source disease wording",
             "confidence": 3.2,
             "zscore": 6.5,
             "url": "https://example.org/jensen",
@@ -952,10 +955,40 @@ def test_disease_converter_prefers_detail_source_id_and_keeps_resolved_mondoid()
     assert row.protein_id == 123
     assert row.dtype == "JensenLab Text Mining"
     assert row.did == "DOID:1234"
+    assert row.name == "Source disease wording"
+    assert row.ncats_name == "Example disease"
     assert row.mondoid == "MONDO:0000001"
     assert row.conf == 3.2
     assert row.zscore == 6.5
     assert row.reference == "https://example.org/jensen"
+
+
+@pytest.mark.parametrize("detail,expected", [
+    ({"source": "CTD", "source_object_id": "MESH:D1", "source_disease_name": "Source CTD name",
+      "evidence_terms": ["marker/mechanism"], "pmids": ["12345"]},
+     {"did": "MESH:D1", "name": "Source CTD name", "evidence": "marker/mechanism"}),
+    ({"source": "DrugCentral Indication", "source_object_id": None,
+      "source_disease_name": "Name-only indication", "drug_name": "Example drug",
+      "via_drug_id": "DrugCentral:1", "predicate": "indirect_via_drug"},
+     {"did": None, "name": "Name-only indication", "drug_name": "Example drug"}),
+    ({"source": "JensenLab Text Mining", "source_object_id": "DOID:1",
+      "source_disease_name": "Jensen disease name", "zscore": 7.244,
+      "confidence": 3.622, "url": "https://example.org/jensen"},
+     {"did": "DOID:1", "name": "Jensen disease name", "zscore": 7.244,
+      "conf": 3.622, "reference": "https://example.org/jensen"}),
+])
+def test_disease_converter_preserves_source_fields_and_canonical_name(detail, expected):
+    converter = TCRDOutputConverter()
+    converter.id_mapping["protein"] = {"IFXProtein:ONE": 1}
+    rows = converter.disease_converter({
+        "start_id": "IFXProtein:ONE", "end_id": "MONDO:0000001",
+        "end_node": {"name": "Preferred disease name"},
+        "details": [detail], "provenance": "source\tversion",
+    })
+    assert len(rows) == 1
+    assert rows[0].ncats_name == "Preferred disease name"
+    for field, value in expected.items():
+        assert getattr(rows[0], field) == value
 
 
 def test_disease_converter_carries_original_sources_into_mysql_source():
@@ -968,7 +1001,7 @@ def test_disease_converter_carries_original_sources_into_mysql_source():
         "end_node": {"name": "Disease One"},
         "details": [{
             "source": "eRAM",
-            "source_id": "DOID:1",
+            "source_object_id": "DOID:1",
             "original_sources": ["CTD_human", "ORPHANET", "CLINVAR"],
         }],
         "provenance": "Pharos 3.19\t3.19\t2024-02-15\tNone",
@@ -994,7 +1027,7 @@ def test_ncats_d2da_converter_keys_links_off_resolved_disease_id():
         "end_node": {"name": "Example disease"},
         "details": [{
             "source": "JensenLab Text Mining",
-            "source_id": "DOID:1234",
+            "source_object_id": "DOID:1234",
             "confidence": 3.2,
             "zscore": 6.5,
             "url": "https://example.org/jensen",
@@ -1015,7 +1048,7 @@ def test_ncats_d2da_converter_keys_links_off_resolved_disease_id():
 def test_promoted_gene_disease_association_exports_to_named_disease():
     detail = DiseaseAssociationDetail(
         source="ClinGen",
-        source_id="MONDO:0000001",
+        source_object_id="MONDO:0000001",
         source_subject_id="HGNC:1234",
         subject_type="gene",
     )
@@ -1049,7 +1082,7 @@ def test_promoted_gene_disease_association_exports_to_named_disease():
             detail.to_dict(),
             DiseaseAssociationDetail(
                 source="ClinGen",
-                source_id="MONDO:0000001",
+                source_object_id="MONDO:0000001",
                 source_subject_id="HGNC:1234",
                 subject_type="gene",
                 negated=True,

@@ -12,7 +12,7 @@ import re
 from itertools import product
 
 from sqlalchemy import MetaData, Table, Column, String, Text, Integer, Float, Boolean, ForeignKey, Index, LargeBinary
-from sqlalchemy.dialects.mysql import LONGBLOB
+from sqlalchemy.dialects.mysql import DOUBLE, LONGBLOB
 
 from src.input_adapters.sql_adapter import MySqlAdapter
 from src.infrastructure.object_storage import ObjectStorageCredentials, object_storage_from_credentials
@@ -111,6 +111,7 @@ class ArangoToMySqlConverter(ArangoAdapter):
             table = self._create_data_table(config)
             data_tables[config["table_name"]] = (table, config)
 
+        self._preflight_required_objects(schemas, data_table_configs)
         self.mysql.recreate_mysql_db(self.mysql_db_name)
         engine = self.mysql.get_engine()
         self.sa_metadata.create_all(engine)
@@ -139,6 +140,61 @@ class ArangoToMySqlConverter(ArangoAdapter):
         if doc is None:
             return {}
         return doc.get("collections", {})
+
+    def _preflight_required_objects(self, schemas: dict, data_table_configs: list[dict]) -> None:
+        """Check required matrix and workbook objects before replacing MySQL."""
+        db = self.get_db()
+        references = []
+
+        configs_by_parent = {}
+        for config in data_table_configs:
+            configs_by_parent.setdefault(config["parent_collection"], set()).add(config["analyte"]["edge"])
+
+        for parent_coll, edge_names in configs_by_parent.items():
+            mapped_ids = set()
+            for edge_name in edge_names:
+                if db.has_collection(edge_name):
+                    mapped_ids.update(db.aql.execute(
+                        f"FOR edge IN `{edge_name}` RETURN DISTINCT edge.start_id"
+                    ))
+            for doc in db.aql.execute(
+                f"FOR doc IN `{parent_coll}` FILTER doc.file_reference != null "
+                "RETURN {id: doc.id, file_reference: doc.file_reference}"
+            ):
+                if doc["id"] not in mapped_ids:
+                    raise ValueError(
+                        f"{parent_coll} {doc['id']} has file_reference {doc['file_reference']} "
+                        "but no analyte edges; cannot populate its MySQL data table"
+                    )
+                references.append((f"{parent_coll} {doc['id']}", doc["file_reference"]))
+
+        for collection_name, schema in schemas.items():
+            if schema["type"] != "document":
+                continue
+            for field_name, field_schema in schema.get("fields", {}).items():
+                if not _is_workbook_artifact_schema(field_schema):
+                    continue
+                for doc in db.aql.execute(
+                    f"FOR doc IN `{collection_name}` "
+                    f"FILTER doc.`{field_name}`.file_reference != null "
+                    f"RETURN {{id: doc.id, file_reference: doc.`{field_name}`.file_reference}}"
+                ):
+                    references.append((f"{collection_name} {doc['id']}.{field_name}", doc["file_reference"]))
+
+        if references and not self.object_storage:
+            raise RuntimeError("Object storage credentials are required to convert POUNCE files")
+        s3 = self.object_storage.client() if references else None
+        for owner, file_ref in references:
+            if not isinstance(file_ref, str) or not file_ref.startswith("s3://"):
+                raise ValueError(f"{owner} has invalid S3 file_reference: {file_ref!r}")
+            try:
+                bucket, key = file_ref[len("s3://"):].split("/", 1)
+                if not bucket or not key:
+                    raise ValueError("S3 reference must include a bucket and key")
+                s3.head_object(Bucket=bucket, Key=key)
+            except Exception as e:
+                raise RuntimeError(f"Required object for {owner} is unavailable: {file_ref}") from e
+        print(f"Preflight: {len(references)} required matrix/workbook objects are accessible")
 
     # --- Data table planning ---
 
@@ -516,7 +572,8 @@ class ArangoToMySqlConverter(ArangoAdapter):
         else:
             columns.append(Column("column_name", String(255), nullable=False))
 
-        columns.append(Column("value", Float, nullable=True))
+        # Parquet matrices hold float64 values; MySQL FLOAT would narrow them to float32.
+        columns.append(Column("value", DOUBLE(asdecimal=False), nullable=True))
 
         indexes = [
             Index(f"ix_{table_name}_parent", f"{parent_table}_id"),
@@ -925,8 +982,10 @@ class ArangoToMySqlConverter(ArangoAdapter):
                 file_ref = doc["file_reference"]
 
                 if doc_id not in doc_to_config:
-                    print(f"  Warning: no analyte edges found for {doc_id}, skipping")
-                    continue
+                    raise ValueError(
+                        f"{parent_coll} {doc_id} has file_reference {file_ref} "
+                        "but no analyte edges; cannot populate its MySQL data table"
+                    )
 
                 table, config = doc_to_config[doc_id]
                 parent_table = config["parent_table"]
@@ -936,34 +995,33 @@ class ArangoToMySqlConverter(ArangoAdapter):
                 try:
                     buf = self._get_parquet_buffer(file_ref)
                 except Exception as e:
-                    print(f"  Warning: could not fetch parquet for {doc_id}: {e}")
-                    continue
+                    raise RuntimeError(
+                        f"Could not fetch required parquet for {parent_coll} {doc_id} "
+                        f"from {file_ref}"
+                    ) from e
 
                 df = pq.read_table(buf).to_pandas()
-                index_name = df.index.name or "index"
-
-                melted = df.reset_index().melt(
-                    id_vars=[index_name],
-                    var_name="col_id",
-                    value_name="value"
-                )
-
-                rows = []
-                for _, r in melted.iterrows():
-                    row = {
-                        f"{parent_table}_id": doc_id,
-                        f"{analyte_table}_id": str(r[index_name]),
-                        "value": float(r["value"]) if pd.notna(r["value"]) else None,
-                    }
-                    if sample:
-                        row[f"{sample['table']}_id"] = str(r["col_id"])
-                    else:
-                        row["column_name"] = str(r["col_id"])
-                    rows.append(row)
-
-                if rows:
-                    with engine.connect() as conn:
-                        for i in range(0, len(rows), 10000):
-                            conn.execute(table.insert(), rows[i:i + 10000])
-                        conn.commit()
-                    print(f"  {config['table_name']}: {len(rows)} values from {doc_id}")
+                total = 0
+                with engine.begin() as conn:
+                    for col_id in df.columns:
+                        values = df[col_id]
+                        for offset in range(0, len(df), 10000):
+                            rows = [
+                                {
+                                    f"{parent_table}_id": doc_id,
+                                    f"{analyte_table}_id": str(analyte_id),
+                                    "value": float(value) if pd.notna(value) else None,
+                                    **(
+                                        {f"{sample['table']}_id": str(col_id)}
+                                        if sample else {"column_name": str(col_id)}
+                                    ),
+                                }
+                                for analyte_id, value in zip(
+                                    df.index[offset:offset + 10000],
+                                    values.iloc[offset:offset + 10000],
+                                )
+                            ]
+                            if rows:
+                                conn.execute(table.insert(), rows)
+                                total += len(rows)
+                print(f"  {config['table_name']}: {total} values from {doc_id}")
