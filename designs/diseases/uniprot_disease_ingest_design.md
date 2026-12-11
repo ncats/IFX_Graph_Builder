@@ -34,7 +34,7 @@ Reason:
 ### Edge payload
 Each UniProt disease association becomes a `ProteinDiseaseEdge` with one detail record:
 - `details[0].source = "UniProt"`
-- `details[0].source_id` = original UniProt disease cross-reference ID
+- `details[0].source_object_id` = original UniProt disease cross-reference ID
 - `details[0].evidence_codes` = ECO evidence codes from UniProt
 - `details[0].pmids` = PubMed IDs from UniProt evidence records
 
@@ -75,7 +75,7 @@ Adapter behavior:
 ## Validation
 - `Disease.uniprot_description` is populated on UniProt disease nodes
 - UniProt edge details contain `source = "UniProt"`
-- `source_id` is present on UniProt details
+- `source_object_id` is present on UniProt details
 - `evidence_codes` contain ECO codes when provided
 - `pmids` are populated when present in UniProt evidence records
 - merged disease edges retain both UniProt and CTD detail records where overlaps exist

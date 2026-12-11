@@ -54,7 +54,10 @@ class ERAMDiseaseAdapter(Pharos319Adapter):
                     details=[
                         DiseaseAssociationDetail(
                             source="eRAM",
-                            source_id=disease_id,
+                            source_object_id=disease_id,
+                            source_disease_name=disease_name,
+                            source_subject_id=protein_id,
+                            subject_type="protein",
                             original_sources=source_terms,
                         )
                     ],

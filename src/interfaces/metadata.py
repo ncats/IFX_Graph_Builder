@@ -1,5 +1,6 @@
 import subprocess
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import List, Dict
 
 from src.models.datasource_version_info import DataSourceDetails
@@ -51,16 +52,32 @@ class DatabaseMetadata:
 
 
 def get_git_metadata():
+    repo_root = Path(__file__).resolve().parents[2]
+
     def safe_run(cmd):
         try:
-            return subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode().strip()
-        except subprocess.CalledProcessError:
+            return subprocess.check_output(
+                cmd, cwd=repo_root, stderr=subprocess.DEVNULL
+            ).decode().strip()
+        except (OSError, subprocess.CalledProcessError):
             return None
 
+    top_level = safe_run(["git", "rev-parse", "--show-toplevel"])
+    is_odin_checkout = top_level is not None and Path(top_level).resolve() == repo_root
+    commit = safe_run(["git", "rev-parse", "HEAD"]) if is_odin_checkout else None
+    tracked = safe_run(["git", "diff", "--name-only", "HEAD"]) if commit else None
+    untracked = safe_run(["git", "ls-files", "--others", "--exclude-standard"]) if commit else None
+    changed_files = (
+        sorted(set(tracked.splitlines()) | set(untracked.splitlines()))
+        if commit is not None and tracked is not None and untracked is not None
+        else None
+    )
     return {
-        "git_commit": safe_run(["git", "rev-parse", "HEAD"]),
-        "git_branch": safe_run(["git", "rev-parse", "--abbrev-ref", "HEAD"]),
-        "git_tag": safe_run(["git", "describe", "--tags", "--abbrev=0"]),
+        "git_commit": commit,
+        "git_branch": safe_run(["git", "rev-parse", "--abbrev-ref", "HEAD"]) if commit else None,
+        "git_tag": safe_run(["git", "describe", "--tags", "--abbrev=0"]) if commit else None,
+        "git_dirty": bool(changed_files) if changed_files is not None else None,
+        "git_changed_files": changed_files,
     }
 
 

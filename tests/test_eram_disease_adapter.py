@@ -72,10 +72,15 @@ def test_eram_adapter_emits_doid_diseases_and_collapsed_edges():
     assert first_edge.end_node.id == "DOID:1"
     assert len(first_edge.details) == 1
     assert first_edge.details[0].source == "eRAM"
-    assert first_edge.details[0].source_id == "DOID:1"
+    assert first_edge.details[0].source_object_id == "DOID:1"
+    assert first_edge.details[0].source_disease_name == "Disease One"
+    assert first_edge.details[0].source_subject_id == "UniProtKB:P11111"
+    assert first_edge.details[0].subject_type == "protein"
     assert first_edge.details[0].original_sources == ["CTD_human", "ORPHANET", "CLINVAR"]
 
     second_edge = edges[1]
     assert second_edge.start_node.id == "UniProtKB:Q22222"
     assert second_edge.end_node.id == "DOID:2"
     assert second_edge.details[0].original_sources == ["UniProtKB-KW"]
+    assert second_edge.details[0].source_disease_name == "Disease Two"
+    assert second_edge.details[0].source_subject_id == "UniProtKB:Q22222"

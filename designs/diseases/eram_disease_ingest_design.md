@@ -75,7 +75,7 @@ The existing TCRD converter path is reused.
 ERAM-specific downstream expectations:
 
 - `disease.dtype = 'eRAM'`
-- `disease.did = detail.source_id`
+- `disease.did = detail.source_object_id`
 - `disease.source = '|'.join(detail.original_sources)`
 - `disease.evidence` remains driven by actual evidence fields, which ERAM does not populate here
 
@@ -84,7 +84,7 @@ ERAM-specific downstream expectations:
 Working graph (`test_pharos`) checks showed:
 
 - ERAM `ProteinDiseaseEdge` rows landed with `detail.source = 'eRAM'`
-- `detail.source_id` preserved the legacy `DOID:*`
+- `detail.source_object_id` preserved the legacy `DOID:*`
 - `detail.original_sources` preserved the legacy embedded source list
 - most disease endpoints resolved to canonical `MONDO:*`, while the source DOID remained on the detail payload
 

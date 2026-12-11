@@ -61,3 +61,8 @@ check DrugCentral ligand, protein-ligand, disease, and protein-disease counts
 and sample details, then run full `target_graph` and `pharos` builds. Compare
 DrugCentral-only graph counts and edge endpoint integrity with this source
 profile and the existing `pharos319`/`pharos400` outputs where appropriate.
+
+The older `pharos_current_tdls_reconstruction` build was retired. It pinned
+DrugCentral 54 and several other older providers, while its DrugCentral
+adapters had already moved to the release-56 file contract. Active Pharos
+configs and the working disease builds all use the release-56 snapshot.

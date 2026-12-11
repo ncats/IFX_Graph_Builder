@@ -1195,7 +1195,7 @@ class TCRDOutputConverter(SQLOutputConverter):
             protein_id or '',
             disease_id or '',
             detail.get('source') or '',
-            detail.get('source_id') or '',
+            detail.get('source_object_id') or '',
             evidence_terms,
             pmids,
             evidence_codes,
@@ -1212,7 +1212,7 @@ class TCRDOutputConverter(SQLOutputConverter):
         if source:
             return [{
                 'source': source,
-                'source_id': obj.get('source_id'),
+                'source_object_id': obj.get('source_id'),
                 'evidence_terms': obj.get('evidence_terms') or [],
                 'pmids': obj.get('pmids') or [],
                 'evidence_codes': obj.get('evidence_codes') or [],
@@ -1228,13 +1228,17 @@ class TCRDOutputConverter(SQLOutputConverter):
         disease_id = obj['id']
         if not disease_id.startswith('IFXDisease:'):
             return disease_id if disease_id.startswith('MONDO:') and disease_id in self._known_mondo_ids else None
-        payload = obj.get('disease_harmonizer_payload') or {}
-        mondo_ids = {token.strip() for token in payload.get('MONDO_xref', '').split('|') if token.strip()}
+        match_types = obj.get('xref_match_types')
+        if not isinstance(match_types, dict) or not isinstance(match_types.get('exact'), list):
+            raise ValueError(f"{disease_id} has no exact disease resolver aliases for Pharos conversion")
+        mondo_ids = {token for token in match_types['exact'] if token.startswith('MONDO:')}
         if len(mondo_ids) > 1:
             raise ValueError(f"{disease_id} has multiple exact MONDO aliases: {sorted(mondo_ids)}")
         if not mondo_ids:
             return None
         mondoid = next(iter(mondo_ids))
+        if mondoid not in (obj.get('xref') or []):
+            raise ValueError(f"{disease_id} exact MONDO alias {mondoid} is absent from xref")
         if mondoid not in self._known_mondo_ids:
             return None
         return mondoid
@@ -1244,15 +1248,7 @@ class TCRDOutputConverter(SQLOutputConverter):
         self._disease_name_by_id[disease_id] = obj.get('name') or disease_id
         mondoid = self._mondoid_for_disease(obj)
         self._disease_mondoid_by_id[disease_id] = mondoid
-        payload = obj.get('disease_harmonizer_payload')
-        if disease_id.startswith('IFXDisease:') and not isinstance(payload, dict):
-            raise ValueError(f"{disease_id} has no DISEASES payload for Pharos conversion")
         rare = obj.get('rare_disease')
-        if isinstance(payload, dict):
-            raw_rare = payload.get('is_rare')
-            if raw_rare not in {'true', 'false'}:
-                raise ValueError(f"{disease_id} has invalid DISEASES is_rare {raw_rare!r}")
-            rare = raw_rare == 'true'
         return NcatsDisease(
             id=self.resolve_id('ncats_disease', disease_id),
             ifx_id=disease_id if disease_id.startswith('IFXDisease:') else None,
@@ -1288,9 +1284,9 @@ class TCRDOutputConverter(SQLOutputConverter):
                 id=self.resolve_id('disease_assoc', assoc_key),
                 dtype=detail.get('source') or '',
                 protein_id=self.resolve_id('protein', obj['start_id']),
-                name=disease_name,
+                name=detail.get('source_disease_name') or disease_name,
                 ncats_name=disease_name,
-                did=detail.get('source_id'),
+                did=detail.get('source_object_id'),
                 evidence="|".join(detail.get('evidence_terms') or detail.get('evidence_codes') or []) or None,
                 zscore=detail.get('zscore'),
                 conf=detail.get('confidence'),
@@ -1321,7 +1317,7 @@ class TCRDOutputConverter(SQLOutputConverter):
         best_score = None
         for detail in self._iter_disease_details(obj):
             importance = detail.get('importance') or []
-            doid = detail.get('doid') or detail.get('source_id')
+            doid = detail.get('doid') or detail.get('source_object_id')
             if not importance:
                 continue
             score = max(importance)

@@ -7,7 +7,7 @@ from src.input_adapters.disease_harmonizer.associations import (
     ASSERTION_MEMBER, SUMMARY_MEMBER, DiseaseConsumerAssociationAdapter,
 )
 from src.interfaces.input_adapter import InputAdapter
-from src.models.disease import Disease, GeneDiseaseEdge, ProteinDiseaseEdge
+from src.models.disease import Disease, DiseaseAssociationDetail, GeneDiseaseEdge, ProteinDiseaseEdge
 from src.models.datasource_version_info import DatasourceVersionInfo
 from src.models.protein import Protein
 
@@ -76,7 +76,7 @@ def test_grouped_assertions_preserve_raw_ids_and_promotable_payload(tmp_path):
         "origins": ["ClinGen", "JensenLab"],
     }]
     assert "association_ids" not in edge.disease_harmonizer_support
-    assert (edge.details[0].source_id, edge.details[0].negated) == ("MONDO:1", True)
+    assert (edge.details[0].source_object_id, edge.details[0].negated) == ("MONDO:1", True)
     assert edge.details[0].evidence_label == "Disputed"
     assert edge.details[0].evidence_terms == []
     assert edge.details[0].url == "https://example.org/assertion"
@@ -109,3 +109,14 @@ def test_duplicate_assertion_link_fails(tmp_path):
     adapter = DiseaseConsumerAssociationAdapter(_fixture(tmp_path, duplicate_link=True))
     with pytest.raises(ValueError, match="missing/repeated assertion"):
         list(adapter.get_all())
+
+
+def test_disease_detail_reads_legacy_source_id_without_emitting_it():
+    detail = DiseaseAssociationDetail.from_dict({"source": "CTD", "source_id": "MESH:D1"})
+    assert detail.source_object_id == "MESH:D1"
+    assert "source_id" not in detail.to_dict()
+    assert detail.to_dict()["source_object_id"] == "MESH:D1"
+    with pytest.raises(ValueError, match="Conflicting source_id and source_object_id"):
+        DiseaseAssociationDetail.from_dict({
+            "source": "CTD", "source_id": "MESH:D1", "source_object_id": "MESH:D2"
+        })

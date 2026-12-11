@@ -1,4 +1,5 @@
 import csv
+import re
 from typing import Generator, List, Optional, Union
 
 from src.constants import DataSourceName, Prefix
@@ -93,7 +94,9 @@ class JensenLabDiseasesAdapter(InputAdapter):
                 protein_id = (row.get("protein_id") or "").strip()
                 disease_id = (row.get("disease_id") or "").strip()
                 disease_name = (row.get("disease_name") or "").strip()
-                if not protein_id or not disease_id or not disease_name:
+                # The source also uses symbols for non-protein text-mining subjects.
+                # Only ENSP identifiers can be resolved as protein endpoints here.
+                if not re.fullmatch(r"ENSP\d+(?:\.\d+)?", protein_id) or not disease_id or not disease_name:
                     continue
                 if detail_builder(row) is None:
                     continue
@@ -132,7 +135,10 @@ class JensenLabDiseasesAdapter(InputAdapter):
         evidence_text = (row.get("evidence_text") or "").strip()
         return DiseaseAssociationDetail(
             source=source,
-            source_id=(row.get("disease_id") or "").strip() or None,
+            source_object_id=(row.get("disease_id") or "").strip() or None,
+            source_disease_name=(row.get("disease_name") or "").strip() or None,
+            source_subject_id=EquivalentId(id=(row.get("protein_id") or "").strip(), type=Prefix.ENSEMBL).id_str(),
+            subject_type="protein",
             evidence_terms=[evidence_text] if evidence_text else [],
             confidence=JensenLabDiseasesAdapter._parse_float(row.get("confidence")),
         )
@@ -144,7 +150,10 @@ class JensenLabDiseasesAdapter(InputAdapter):
         evidence_text = (row.get("evidence_text") or "").strip()
         return DiseaseAssociationDetail(
             source=source,
-            source_id=(row.get("disease_id") or "").strip() or None,
+            source_object_id=(row.get("disease_id") or "").strip() or None,
+            source_disease_name=(row.get("disease_name") or "").strip() or None,
+            source_subject_id=EquivalentId(id=(row.get("protein_id") or "").strip(), type=Prefix.ENSEMBL).id_str(),
+            subject_type="protein",
             evidence_terms=[evidence_text] if evidence_text else [],
             confidence=JensenLabDiseasesAdapter._parse_float(row.get("confidence")),
         )
@@ -153,7 +162,10 @@ class JensenLabDiseasesAdapter(InputAdapter):
     def _build_textmining_detail(row: dict) -> DiseaseAssociationDetail:
         return DiseaseAssociationDetail(
             source="JensenLab Text Mining",
-            source_id=(row.get("disease_id") or "").strip() or None,
+            source_object_id=(row.get("disease_id") or "").strip() or None,
+            source_disease_name=(row.get("disease_name") or "").strip() or None,
+            source_subject_id=EquivalentId(id=(row.get("protein_id") or "").strip(), type=Prefix.ENSEMBL).id_str(),
+            subject_type="protein",
             confidence=JensenLabDiseasesAdapter._parse_float(row.get("confidence")),
             zscore=JensenLabDiseasesAdapter._parse_float(row.get("zscore")),
             url=(row.get("url") or "").strip() or None,

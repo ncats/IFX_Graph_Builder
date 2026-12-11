@@ -1,4 +1,5 @@
 from src.shared.uniprot_parser import UniProtParser
+from src.input_adapters.file_uniprot.protein_adapter import ProteinDiseaseEdgeAdapter
 
 
 def test_get_full_name_prefers_recommended_name():
@@ -78,3 +79,30 @@ def test_get_keywords_keeps_uniprot_keyword_accession():
     assert reference_proteome.source_id == "KW-1185"
     assert reference_proteome.value == "Reference proteome"
     assert reference_proteome.category == "Technical term"
+
+
+def test_protein_disease_detail_keeps_source_endpoints_and_name():
+    adapter = object.__new__(ProteinDiseaseEdgeAdapter)
+    adapter.raw_entries = [{
+        "primaryAccession": "P12345",
+        "comments": [{
+            "commentType": "DISEASE",
+            "disease": {
+                "diseaseCrossReference": {"database": "MIM", "id": "123456"},
+                "diseaseId": "Source disease name",
+                "description": "Source description",
+                "evidences": [{"evidenceCode": "ECO:0000269", "source": "PubMed", "id": "12345"}],
+            },
+        }],
+    }]
+    adapter.read_uniprot_file = lambda: None
+
+    diseases, edges = list(adapter.get_all())
+    assert diseases[0].id == "OMIM:123456"
+    assert diseases[0].uniprot_description == "Source description"
+    detail = edges[0].details[0]
+    assert detail.source_object_id == "OMIM:123456"
+    assert detail.source_disease_name == "Source disease name"
+    assert detail.source_subject_id == "UniProtKB:P12345"
+    assert detail.subject_type == "protein"
+    assert detail.pmids == ["12345"]

@@ -61,6 +61,12 @@ resolvers:
         - Tissue
 
 input_adapters:
+  # Prefer the reviewed DISEASES name when later sources resolve to this disease.
+  - import: ./src/input_adapters/disease_harmonizer/results.py
+    class: DiseaseResultsAdapter
+    kwargs:
+      data_source: *diseases_release
+
   - import: ./src/input_adapters/uberon_adapter.py
     class: UberonAdapter
     kwargs:
@@ -265,20 +271,30 @@ input_adapters:
     kwargs:
       data_source: disease_ontology:ontology:2026-09-30
 
-  - import: ./src/input_adapters/disease_harmonizer/consumer.py
-    class: DiseaseConsumerPayloadAdapter
+  - import: ./src/input_adapters/rdas/rdip_release.py
+    class: RDIPRareDiseaseAdapter
     kwargs:
-      data_source: *diseases_release
+      data_source: ncats:gard_rdip_release:v2026-03-26
 
   - import: ./src/input_adapters/disease_harmonizer/hierarchy.py
     class: DiseaseConsumerHierarchyAdapter
     kwargs:
       data_source: *diseases_release
 
-  - import: ./src/input_adapters/disease_harmonizer/associations.py
-    class: DiseaseConsumerAssociationAdapter
+  - import: ./src/input_adapters/disease_harmonizer/results.py
+    class: DiseaseGeneSupportAdapter
     kwargs:
       data_source: *diseases_release
+
+  - import: ./src/input_adapters/orphanet/product6.py
+    class: OrphanetGeneDiseaseAdapter
+    kwargs:
+      data_source: orphanet:gene_associations:2026-06-23
+
+  - import: ./src/input_adapters/clingen/gene_validity.py
+    class: ClinGenGeneDiseaseAdapter
+    kwargs:
+      data_source: clingen:gene_validity:2026-10-22-sha256-6dae506c0de4
 
   - import: ./src/input_adapters/pharos_mysql/eram_disease_adapter.py
     class: ERAMDiseaseAdapter
@@ -296,6 +312,12 @@ input_adapters:
     class: CTDGeneDiseaseAdapter
     kwargs:
       data_source: ctd:curated_genes_diseases:2026-09-29
+
+  - import: ./src/input_adapters/jensenlab/diseases.py
+    class: JensenLabDiseasesAdapter
+    kwargs:
+      data_source: jensenlab:diseases:2026-10-04
+      textmining_min_zscore: 6.0
 
   - import: ./src/input_adapters/jensenlab/tinx.py
     class: TINXAdapter

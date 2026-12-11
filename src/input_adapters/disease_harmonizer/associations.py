@@ -69,7 +69,7 @@ class DiseaseConsumerAssociationAdapter(InputAdapter):
                 raise ValueError(f"Invalid Jensen text-mining z-score {score!r}") from exc
         return DiseaseAssociationDetail(
             source=source,
-            source_id=row["disease_id_raw"] or None,
+            source_object_id=row["disease_id_raw"] or None,
             original_sources=[value for value in row["evidence_origins"].split("|") if value],
             evidence_terms=[label] if source == "Orphanet" and label else [],
             zscore=zscore,

@@ -74,12 +74,12 @@ def test_resume_can_refresh_post_build_without_resetting_its_run(
     monkeypatch.setattr(build_cli, "parse_common_build_args", lambda build_name: SimpleNamespace(resume=True, yes=False))
     monkeypatch.setattr(build_cli, "prepare_primary_builder", lambda builder, **kwargs: True)
 
-    build_cli.run_arango_build_cli(
+    assert build_cli.run_arango_build_cli(
         build_name="pounce",
         primary_yaml="primary.yaml",
         post_yaml="post.yaml",
         refresh_post_on_resume=refresh_post_on_resume,
-    )
+    ) is True
 
     assert calls == [
         ("primary.yaml", {"clean_edges": False, "resume": True}),
@@ -89,3 +89,21 @@ def test_resume_can_refresh_post_build_without_resetting_its_run(
             "run_id": "post.yaml:refresh" if refresh_post_on_resume else None,
         }),
     ]
+
+
+def test_declined_build_reports_failure_without_running_etl(monkeypatch):
+    calls = []
+
+    class Builder:
+        def __init__(self, yaml_file):
+            self.yaml_file = yaml_file
+
+        def do_etl(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr("src.use_cases.build_from_yaml.BuildGraphFromYaml", Builder)
+    monkeypatch.setattr(build_cli, "parse_common_build_args", lambda build_name: SimpleNamespace(resume=False, yes=False))
+    monkeypatch.setattr(build_cli, "prepare_primary_builder", lambda builder, **kwargs: False)
+
+    assert build_cli.run_arango_build_cli(build_name="pounce", primary_yaml="primary.yaml") is False
+    assert calls == []

@@ -898,6 +898,7 @@ class ArangoOutputAdapter(OutputAdapter, ArangoAdapter):
         attempts.append({
             "id": attempt_id, "resume": resume, "started_at": now,
             "status": "running", "hostname": socket.gethostname(), "pid": os.getpid(),
+            "git_info": get_git_metadata(),
         })
         self._write_checkpoint_doc(run_id, {"attempts": attempts})
 
@@ -1385,6 +1386,7 @@ class ArangoOutputAdapter(OutputAdapter, ArangoAdapter):
 
         existing_store = self.get_metadata_store(truncate=False)
         existing_graph_views = {}
+        existing_metadata = {}
         existing_resolver_metadata = {}
         existing_registry_datasets = []
         try:
@@ -1417,6 +1419,32 @@ class ArangoOutputAdapter(OutputAdapter, ArangoAdapter):
         }, overwrite=True)
 
         etl_metadata = self.get_etl_metadata()
+        run_id = getattr(self, "_build_run_id", None)
+        attempts = (self._read_checkpoint_doc(run_id).get("attempts") or []) if run_id else []
+        current_revisions = [
+            {
+                "run_id": run_id,
+                "attempt_id": attempt["id"],
+                "source_yaml": self._resolver_source_yaml,
+                "started_at": attempt["started_at"],
+                "resume": attempt["resume"],
+                "git_info": attempt["git_info"],
+            }
+            for attempt in attempts if attempt.get("git_info")
+        ]
+        revisions = {
+            (item["run_id"], item["attempt_id"]): item
+            for item in existing_metadata.get("code_revisions", [])
+        }
+        revisions.update({
+            (item["run_id"], item["attempt_id"]): item
+            for item in current_revisions
+        })
+        etl_metadata["code_revisions"] = list(revisions.values())
+        if existing_metadata.get("git_info"):
+            etl_metadata["git_info"] = existing_metadata["git_info"]
+        elif current_revisions:
+            etl_metadata["git_info"] = current_revisions[0]["git_info"]
         etl_metadata["resolver_metadata"] = self._merge_resolver_metadata(
             existing_resolver_metadata,
             etl_metadata.get("resolver_metadata", {}),

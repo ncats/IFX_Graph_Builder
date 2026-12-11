@@ -90,7 +90,8 @@ class ProteinDiseaseEdgeAdapter(InputAdapter, UniProtFileReader):
         protein_disease_edges = []
 
         for row in self.raw_entries:
-            protein = Protein(id=UniProtParser.get_primary_accession(row))
+            accession = UniProtParser.get_primary_accession(row)
+            protein = Protein(id=accession)
             protein_diseases = UniProtParser.get_diseases(row)
             if protein_diseases is None:
                 continue
@@ -98,11 +99,15 @@ class ProteinDiseaseEdgeAdapter(InputAdapter, UniProtFileReader):
             for disease_id, disease_payload in protein_diseases.items():
                 if disease_id not in diseases_by_id:
                     diseases_by_id[disease_id] = disease_payload['disease']
+                detail = disease_payload['detail']
+                detail.source_subject_id = accession
+                detail.subject_type = "protein"
+                detail.source_disease_name = disease_payload['disease'].name
                 protein_disease_edges.append(
                     ProteinDiseaseEdge(
                         start_node=protein,
                         end_node=Disease(id=disease_id),
-                        details=[disease_payload['detail']]
+                        details=[detail]
                     )
                 )
 

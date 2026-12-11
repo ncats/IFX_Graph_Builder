@@ -197,6 +197,28 @@ input_adapters:
         - null
       validators_config: ./src/use_cases/pounce/pounce_validators.yaml
 
+  - import: ./src/input_adapters/pounce_sheets/pounce_input_adapter.py
+    class: PounceInputAdapter
+    kwargs:
+      checkpoint_id: geo:GSE155923
+      project_file: ./input_files/manual/pounce/gse155923/GSE155923_Project.xlsx
+      experiment_files:
+        - ./input_files/manual/pounce/gse155923/exp0_GSE155923_Experiment.xlsx
+      stats_results_files:
+        - null
+      validators_config: ./src/use_cases/pounce/pounce_validators.yaml
+
+  - import: ./src/input_adapters/pounce_sheets/pounce_input_adapter.py
+    class: PounceInputAdapter
+    kwargs:
+      checkpoint_id: geo:GSE168791
+      project_file: ./input_files/manual/pounce/gse168791/GSE168791_Project.xlsx
+      experiment_files:
+        - ./input_files/manual/pounce/gse168791/exp0_GSE168791_Experiment.xlsx
+      stats_results_files:
+        - null
+      validators_config: ./src/use_cases/pounce/pounce_validators.yaml
+
 graph_views:
   - id: pounce_unresolved_analyte_summary
     label: POUNCE Unresolved Analyte Summary
