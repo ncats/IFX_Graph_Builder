@@ -107,7 +107,7 @@ def _matrix_converter_and_table(*, has_edges=True, parquet_error=None, rows=2):
     return converter, table, config
 
 
-def test_matrix_conversion_uses_bounded_inserts_and_preserves_double_values():
+def test_matrix_conversion_uses_bounded_inserts_and_preserves_double_values(capsys):
     converter, table, config = _matrix_converter_and_table(rows=10001)
     engine = create_engine("sqlite:///:memory:")
     converter.sa_metadata.create_all(engine)
@@ -127,6 +127,29 @@ def test_matrix_conversion_uses_bounded_inserts_and_preserves_double_values():
     assert value == 1.123456789123456
     assert missing is None
     assert max(batch_sizes) <= 10000
+    output = capsys.readouterr().out
+    assert "loading Dataset D1 (10001 rows x 2 columns, 20002 values)" in output
+    assert "committing 20002 values from D1" in output
+    assert "committed 20002 values from D1" in output
+
+
+def test_matrix_conversion_identifies_commit_failure_without_hiding_cause(capsys):
+    converter, table, config = _matrix_converter_and_table()
+    engine = create_engine("sqlite:///:memory:")
+    converter.sa_metadata.create_all(engine)
+
+    @event.listens_for(engine, "commit")
+    def fail_commit(_conn):
+        raise RuntimeError("connection lost during commit")
+
+    with pytest.raises(RuntimeError, match="connection lost during commit"):
+        converter._melt_parquet_data(engine, {table.name: (table, config)})
+
+    output = capsys.readouterr().out
+    assert "committing 4 values from D1" in output
+    assert "failed while committing D1 after 4/4 values" in output
+    assert "commit outcome unknown" in output
+    assert "committed 4 values from D1" not in output
 
 
 def test_matrix_conversion_fails_when_analyte_edges_are_missing():
