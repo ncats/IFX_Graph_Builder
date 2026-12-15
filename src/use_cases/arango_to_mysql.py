@@ -9,6 +9,7 @@ import importlib
 import hashlib
 import json
 import re
+import time
 from itertools import product
 
 from sqlalchemy import MetaData, Table, Column, String, Text, Integer, Float, Boolean, ForeignKey, Index, LargeBinary
@@ -1002,26 +1003,63 @@ class ArangoToMySqlConverter(ArangoAdapter):
 
                 df = pq.read_table(buf).to_pandas()
                 total = 0
-                with engine.begin() as conn:
-                    for col_id in df.columns:
-                        values = df[col_id]
-                        for offset in range(0, len(df), 10000):
-                            rows = [
-                                {
-                                    f"{parent_table}_id": doc_id,
-                                    f"{analyte_table}_id": str(analyte_id),
-                                    "value": float(value) if pd.notna(value) else None,
-                                    **(
-                                        {f"{sample['table']}_id": str(col_id)}
-                                        if sample else {"column_name": str(col_id)}
-                                    ),
-                                }
-                                for analyte_id, value in zip(
-                                    df.index[offset:offset + 10000],
-                                    values.iloc[offset:offset + 10000],
-                                )
-                            ]
-                            if rows:
-                                conn.execute(table.insert(), rows)
-                                total += len(rows)
-                print(f"  {config['table_name']}: {total} values from {doc_id}")
+                expected = len(df) * len(df.columns)
+                started_at = time.monotonic()
+                next_progress = 100000
+                phase = "opening transaction"
+                print(
+                    f"  {config['table_name']}: loading {parent_coll} {doc_id} "
+                    f"({len(df)} rows x {len(df.columns)} columns, {expected} values)",
+                    flush=True,
+                )
+                try:
+                    with engine.begin() as conn:
+                        phase = "inserting"
+                        for col_id in df.columns:
+                            values = df[col_id]
+                            for offset in range(0, len(df), 10000):
+                                rows = [
+                                    {
+                                        f"{parent_table}_id": doc_id,
+                                        f"{analyte_table}_id": str(analyte_id),
+                                        "value": float(value) if pd.notna(value) else None,
+                                        **(
+                                            {f"{sample['table']}_id": str(col_id)}
+                                            if sample else {"column_name": str(col_id)}
+                                        ),
+                                    }
+                                    for analyte_id, value in zip(
+                                        df.index[offset:offset + 10000],
+                                        values.iloc[offset:offset + 10000],
+                                    )
+                                ]
+                                if rows:
+                                    conn.execute(table.insert(), rows)
+                                    total += len(rows)
+                                    if total >= next_progress:
+                                        print(
+                                            f"  {config['table_name']}: inserted {total}/{expected} "
+                                            f"values from {doc_id} in {time.monotonic() - started_at:.1f}s",
+                                            flush=True,
+                                        )
+                                        next_progress += 100000
+                        phase = "committing"
+                        print(
+                            f"  {config['table_name']}: committing {total} values from {doc_id} "
+                            f"after {time.monotonic() - started_at:.1f}s",
+                            flush=True,
+                        )
+                except Exception:
+                    outcome = "; commit outcome unknown" if phase == "committing" else ""
+                    print(
+                        f"  {config['table_name']}: failed while {phase} {doc_id} "
+                        f"after {total}/{expected} values and {time.monotonic() - started_at:.1f}s"
+                        f"{outcome}",
+                        flush=True,
+                    )
+                    raise
+                print(
+                    f"  {config['table_name']}: committed {total} values from {doc_id} "
+                    f"in {time.monotonic() - started_at:.1f}s",
+                    flush=True,
+                )
